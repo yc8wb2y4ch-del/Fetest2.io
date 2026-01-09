@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Element Puzzle - Progressive Hints</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+
+        :root {
+            --bg-body: #1e293b;
+            
+            /* --- 参考图配色方案 (背景色) --- */
+            --c-alkali: #ffb3b3;       /* 碱金属 - 粉红 */
+            --c-alkaline-e: #ffcc99;   /* 碱土金属 - 橙色 */
+            --c-transition: #ffff99;   /* 过渡金属 - 黄色 */
+            --c-lanthanide: #ffccdd;   /* 镧系 - 浅粉 */
+            --c-actinide: #ff99cc;     /* 锕系 - 深粉 */
+            --c-main-metal: #99ff99;   /* 主族金属 - 绿色 */
+            --c-metalloid: #ccffcc;    /* 类金属 - 浅绿 */
+            --c-nonmetal: #ccffff;     /* 非金属 - 青色 */
+            --c-halogen: #ccccff;      /* 卤素 - 浅紫 */
+            --c-noble: #ffccff;        /* 稀有气体 - 紫红 */
+        }
+
+        body {
+            background: var(--bg-body);
+            color: #fff;
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            user-select: none;
+        }
+
+        /* --- 顶部控制区 --- */
+        .game-header {
+            display: flex;
+            gap: 30px;
+            margin-bottom: 20px;
+            width: 100%;
+            max-width: 1200px;
+            align-items: center;
+        }
+
+        .dragger-container {
+            width: 120px; height: 120px;
+            background: rgba(255,255,255,0.05);
+            border: 2px dashed rgba(255,255,255,0.2);
+            border-radius: 12px;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        .element-block {
+            width: 90px; height: 90px;
+            background: #f8fafc;
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            cursor: grab;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            transition: transform 0.2s;
+            z-index: 100;
+        }
+        .element-block:active { cursor: grabbing; transform: scale(1.05); }
+        .element-block.hidden { display: none; }
+        
+        .element-symbol { font-size: 2.5rem; font-weight: 900; line-height: 1; }
+        .element-name { font-size: 0.8rem; font-weight: 700; opacity: 0.7; }
+
+        .feedback-panel {
+            flex-grow: 1;
+            background: rgba(0,0,0,0.2);
+            padding: 20px;
+            border-radius: 12px;
+            border-left: 5px solid #94a3b8;
+            display: flex; flex-direction: column; justify-content: center;
+            transition: border-color 0.3s, background 0.3s;
+        }
+        .feedback-title { font-size: 0.8rem; text-transform: uppercase; color: #94a3b8; margin-bottom: 5px; letter-spacing: 1px; }
+        .feedback-content { font-size: 1.1rem; line-height: 1.5; }
+
+        /* --- 周期表主容器 --- */
+        .pt-wrapper {
+            background: #fff;
+            padding: 20px;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+            width: 100%;
+            max-width: 1280px; /* 加宽以适应标签 */
+            overflow-x: auto;
+        }
+
+        /* --- 图例 (Legend) --- */
+        .legend-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 10px;
+            margin-bottom: 20px;
+            padding-bottom: 20px;
+            border-bottom: 2px solid #e2e8f0;
+        }
+        .legend-item {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 0.85rem; color: #334155; font-weight: 700;
+        }
+        .legend-color {
+            width: 24px; height: 24px; border-radius: 4px;
+            border: 1px solid rgba(0,0,0,0.1);
+        }
+
+        /* --- 网格系统 --- */
+        .pt-grid {
+            display: grid;
+            /* 第一列加宽到 45px 以容纳“周期”字样 */
+            grid-template-columns: 45px repeat(18, 1fr);
+            gap: 4px;
+            align-items: center;
+        }
+
+        /* 标签通用样式 */
+        .pt-label {
+            color: #64748b;
+            font-weight: 700;
+            font-size: 0.8rem;
+            display: flex;
+            flex-direction: column; /* 垂直排列 */
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            user-select: none;
+            line-height: 1.2;
+            height: 100%;
+        }
+
+        /* 罗马数字样式 */
+        .pt-label .roman {
+            font-size: 0.6rem;
+            opacity: 0.8;
+            font-weight: 600;
+            margin-top: 2px;
+        }
+
+        /* 左上角坐标头 */
+        .corner-header {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            font-size: 0.7rem;
+            color: #94a3b8;
+        }
+        .corner-header span { position: absolute; }
+        .corner-header .txt-group { top: 0; right: 0; transform: translate(5px, -5px); } /* 族 */
+        .corner-header .txt-period { bottom: 0; left: 0; transform: translate(-5px, 5px); } /* 周期 */
+        /* 斜线 */
+        .corner-header::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(to top right, transparent calc(50% - 1px), #cbd5e1, transparent calc(50% + 1px));
+        }
+
+        .pt-cell {
+            aspect-ratio: 1;
+            border-radius: 3px;
+            position: relative;
+            transition: transform 0.2s;
+            border: 1px solid rgba(0,0,0,0.05);
+        }
+
+        /* 纯色块，无文字 */
+        .pt-cell.empty { background: transparent; border: none; pointer-events: none; }
+        .pt-cell.gap-row { grid-column: 1 / -1; height: 15px; pointer-events: none; border: none; }
+        
+        /* 交互效果 */
+        .pt-cell.droppable:hover { transform: scale(1.1); z-index: 5; box-shadow: 0 0 10px rgba(0,0,0,0.2); }
+        .pt-cell.drag-over { transform: scale(1.3) !important; z-index: 10; border: 2px solid #333; box-shadow: 0 0 15px rgba(0,0,0,0.3); }
+
+        /* 颜色类 */
+        .bg-alkali { background: var(--c-alkali); }
+        .bg-alkaline-e { background: var(--c-alkaline-e); }
+        .bg-transition { background: var(--c-transition); }
+        .bg-lanthanide { background: var(--c-lanthanide); }
+        .bg-actinide { background: var(--c-actinide); }
+        .bg-main-metal { background: var(--c-main-metal); }
+        .bg-metalloid { background: var(--c-metalloid); }
+        .bg-nonmetal { background: var(--c-nonmetal); }
+        .bg-halogen { background: var(--c-halogen); }
+        .bg-noble { background: var(--c-noble); }
+
+        /* 成功归位后的样式 */
+        .pt-cell.filled {
+            background: #fff !important; 
+            border: 3px solid var(--c-transition);
+            display: flex; justify-content: center; align-items: center;
+            font-weight: 900; color: #1e293b; font-size: 1.2vw;
+            animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            box-shadow: 0 0 20px var(--c-transition);
+            z-index: 20;
+        }
+
+        @keyframes popIn { from { transform: scale(0); opacity: 0; } to { transform: scale(1.2); opacity: 1; } }
+        
+        .shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake { 10%, 90% { transform: translate3d(-2px, 0, 0); } 20%, 80% { transform: translate3d(4px, 0, 0); } 30%, 50%, 70% { transform: translate3d(-6px, 0, 0); } 40%, 60% { transform: translate3d(6px, 0, 0); } }
+
+        .reset-btn {
+            background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+            color: #fff; padding: 8px 16px; border-radius: 6px; cursor: pointer;
+            margin-left: auto; transition: 0.2s;
+        }
+        .reset-btn:hover { background: #fff; color: #000; }
+
+    </style>
+</head>
+<body>
+
+    <div class="game-header">
+        <div class="dragger-container" id="startZone">
+            <div class="element-block" id="dragEl" draggable="true">
+                <div class="element-symbol">Fe</div>
+                <div class="element-name">Iron</div>
+            </div>
+        </div>
+        
+        <div class="feedback-panel" id="feedbackPanel">
+            <div class="feedback-title">MISSION CONTROL</div>
+            <div class="feedback-content" id="feedbackMsg">
+                检测到游离元素 <strong>铁 (Fe)</strong>。<br>
+                请将其拖入周期表中正确的位置。
+            </div>
+        </div>
+
+        <button class="reset-btn" onclick="resetGame()">重置游戏</button>
+    </div>
+
+    <div class="pt-wrapper">
+        <!-- 图例 -->
+        <div class="legend-grid">
+            <div class="legend-item"><div class="legend-color bg-alkali"></div>碱金属</div>
+            <div class="legend-item"><div class="legend-color bg-alkaline-e"></div>碱土金属</div>
+            <div class="legend-item"><div class="legend-color bg-lanthanide"></div>镧系元素</div>
+            <div class="legend-item"><div class="legend-color bg-actinide"></div>锕系元素</div>
+            <div class="legend-item"><div class="legend-color bg-transition"></div>过渡金属</div>
+            
+            <div class="legend-item"><div class="legend-color bg-main-metal"></div>主族金属</div>
+            <div class="legend-item"><div class="legend-color bg-metalloid"></div>类金属</div>
+            <div class="legend-item"><div class="legend-color bg-nonmetal"></div>非金属</div>
+            <div class="legend-item"><div class="legend-color bg-halogen"></div>卤素</div>
+            <div class="legend-item"><div class="legend-color bg-noble"></div>稀有气体</div>
+        </div>
+
+        <!-- 网格 -->
+        <div class="pt-grid" id="ptGrid"></div>
+    </div>
+
+    <script>
+        const ptGrid = document.getElementById('ptGrid');
+        const dragEl = document.getElementById('dragEl');
+        const feedbackMsg = document.getElementById('feedbackMsg');
+        const feedbackPanel = document.getElementById('feedbackPanel');
+        
+        // 目标：铁 (第4行，第8列)
+        const TARGET = { row: 4, col: 8 };
+        
+        // 错误计数器
+        let errorCount = 0;
+
+        // 族号映射 (CAS / IUPAC Old)
+        const groupLabels = [
+            { num: 1, roman: 'IA' }, { num: 2, roman: 'IIA' },
+            { num: 3, roman: 'IIIB' }, { num: 4, roman: 'IVB' },
+            { num: 5, roman: 'VB' }, { num: 6, roman: 'VIB' },
+            { num: 7, roman: 'VIIB' }, { num: 8, roman: 'VIII' },
+            { num: 9, roman: 'VIII' }, { num: 10, roman: 'VIII' },
+            { num: 11, roman: 'IB' }, { num: 12, roman: 'IIB' },
+            { num: 13, roman: 'IIIA' }, { num: 14, roman: 'IVA' },
+            { num: 15, roman: 'VA' }, { num: 16, roman: 'VIA' },
+            { num: 17, roman: 'VIIA' }, { num: 18, roman: 'VIIIA' }
+        ];
+
+        function createLabel(htmlContent, isHeader = false) {
+            const div = document.createElement('div');
+            div.className = 'pt-label';
+            if (isHeader) div.style.paddingBottom = '5px'; // 表头稍微留点空隙
+            div.innerHTML = htmlContent;
+            return div;
+        }
+
+        function initTable() {
+            ptGrid.innerHTML = '';
+
+            // --- 1. 左上角坐标头 (Row 0, Col 0) ---
+            const cornerCell = document.createElement('div');
+            cornerCell.className = 'corner-header';
+            cornerCell.innerHTML = '<span class="txt-group">族</span><span class="txt-period">周期</span>';
+            ptGrid.appendChild(cornerCell);
+
+            // --- 2. 顶部族号 (Row 0, Cols 1-18) ---
+            groupLabels.forEach(g => {
+                const labelHtml = `${g.num}<span class="roman">${g.roman}</span>`;
+                ptGrid.appendChild(createLabel(labelHtml, true));
+            });
+
+            // --- 3. 主表内容 (Rows 1-7) ---
+            for (let row = 1; row <= 7; row++) {
+                // 每行开始前，插入周期号
+                ptGrid.appendChild(createLabel(row));
+
+                // 生成该行的18个单元格
+                for (let col = 1; col <= 18; col++) {
+                    const cell = document.createElement('div');
+                    
+                    // 布局空位逻辑
+                    let isEmpty = false;
+                    if (row === 1 && col > 1 && col < 18) isEmpty = true;
+                    if ((row === 2 || row === 3) && col > 2 && col < 13) isEmpty = true;
+
+                    if (isEmpty) {
+                        cell.className = 'pt-cell empty';
+                    } else {
+                        cell.className = 'pt-cell droppable';
+                        
+                        let z = getZ(row, col);
+                        
+                        if (z) {
+                            cell.dataset.row = row;
+                            cell.dataset.col = col;
+                            
+                            // 获取分类颜色类名
+                            const cat = getCategory(z, row, col);
+                            cell.classList.add(cat.class);
+                            cell.dataset.catName = cat.name;
+
+                            // 绑定事件
+                            cell.addEventListener('dragover', handleDragOver);
+                            cell.addEventListener('drop', handleDrop);
+                        }
+                    }
+                    ptGrid.appendChild(cell);
+                }
+            }
+
+            // 间隔行 (跨越所有列)
+            const gap = document.createElement('div');
+            gap.className = 'pt-cell gap-row';
+            ptGrid.appendChild(gap);
+
+            // 镧系 (57-71)
+            renderSeries(57, 71, 'bg-lanthanide', '镧系元素');
+            // 锕系 (89-103)
+            renderSeries(89, 103, 'bg-actinide', '锕系元素');
+        }
+
+        function renderSeries(start, end, bgClass, catName) {
+            // 第一列是周期号列，这里留空
+            ptGrid.appendChild(createLabel(''));
+
+            // 镧系/锕系通常在第3列之后开始显示
+            for(let k=0; k<3; k++) ptGrid.appendChild(document.createElement('div'));
+            
+            for(let z=start; z<=end; z++) {
+                const cell = document.createElement('div');
+                cell.className = `pt-cell droppable ${bgClass}`;
+                cell.dataset.catName = catName;
+                cell.addEventListener('dragover', handleDragOver);
+                cell.addEventListener('drop', handleDrop);
+                ptGrid.appendChild(cell);
+            }
+        }
+
+        // --- 辅助逻辑 ---
+        function getZ(r, c) {
+            if (r === 1) return c === 1 ? 1 : 2;
+            if (r === 2) return c <= 2 ? 2 + c : 4 + c;
+            if (r === 3) return c <= 2 ? 10 + c : 12 + c;
+            if (r === 4) return 18 + c;
+            if (r === 5) return 36 + c;
+            if (r === 6) {
+                if (c <= 2) return 54 + c;
+                if (c === 3) return "57-71"; 
+                return 71 + (c - 3);
+            }
+            if (r === 7) {
+                if (c <= 2) return 86 + c;
+                if (c === 3) return "89-103";
+                return 103 + (c - 3);
+            }
+            return null;
+        }
+
+        function getCategory(z, r, c) {
+            if (typeof z === 'string') {
+                if(z.startsWith('57')) return {class:'bg-lanthanide', name:'镧系元素'};
+                if(z.startsWith('89')) return {class:'bg-actinide', name:'锕系元素'};
+            }
+            if (z === 1) return {class:'bg-nonmetal', name:'非金属'};
+            if (c === 18) return {class:'bg-noble', name:'稀有气体'};
+            if (c === 1) return {class:'bg-alkali', name:'碱金属'};
+            if (c === 2) return {class:'bg-alkaline-e', name:'碱土金属'};
+            if (c >= 3 && c <= 12) return {class:'bg-transition', name:'过渡金属'};
+            if (c === 17) return {class:'bg-halogen', name:'卤素'};
+            
+            const metals = [13, 31, 49, 50, 81, 82, 83, 113, 114, 115, 116]; 
+            const metalloids = [5, 14, 32, 33, 51, 52, 84]; 
+            
+            if (metals.includes(z)) return {class:'bg-main-metal', name:'主族金属'};
+            if (metalloids.includes(z)) return {class:'bg-metalloid', name:'类金属'};
+            return {class:'bg-nonmetal', name:'非金属'};
+        }
+
+        // --- 拖拽逻辑 ---
+        dragEl.addEventListener('dragstart', (e) => {
+            e.dataTransfer.setData('text/plain', 'Fe');
+            dragEl.style.opacity = '0.5';
+            updateFeedback(false);
+        });
+
+        dragEl.addEventListener('dragend', () => {
+            dragEl.style.opacity = '1';
+        });
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            this.classList.add('drag-over');
+        }
+
+        document.addEventListener('dragleave', (e) => {
+            if(e.target.classList.contains('pt-cell')) {
+                e.target.classList.remove('drag-over');
+            }
+        }, true);
+
+        function handleDrop(e) {
+            e.preventDefault();
+            this.classList.remove('drag-over');
+            
+            const r = parseInt(this.dataset.row);
+            const c = parseInt(this.dataset.col);
+
+            if (r === TARGET.row && c === TARGET.col) {
+                successDrop(this);
+            } else {
+                failDrop(this);
+            }
+        }
+
+        function successDrop(cell) {
+            dragEl.classList.add('hidden');
+            cell.classList.add('filled');
+            cell.innerText = "Fe"; 
+            
+            feedbackMsg.innerHTML = "✅ <strong>完美归位！</strong><br>铁 (Fe) 位于第 4 周期，第 8 族，属于过渡金属。";
+            feedbackPanel.style.borderLeftColor = "#4ade80"; 
+            feedbackPanel.style.background = "rgba(74, 222, 128, 0.2)";
+        }
+
+        function failDrop(cell) {
+            errorCount++;
+            dragEl.classList.remove('shake');
+            void dragEl.offsetWidth; 
+            dragEl.classList.add('shake');
+            feedbackPanel.style.borderLeftColor = "#f87171";
+            feedbackPanel.style.background = "rgba(248, 113, 113, 0.2)";
+            updateFeedback(true);
+        }
+
+        function updateFeedback(isErrorState) {
+            let msg = "";
+            let prefix = isErrorState ? "❌ <strong>位置错误：</strong>" : "💡 <strong>提示：</strong>";
+
+            if (errorCount < 2) {
+                msg = `${prefix} 注意回忆铁元素的性质，将其放在正确的位置上。`;
+            } else if (errorCount < 5) {
+                msg = `${prefix} 铁属于 <strong>过渡金属</strong>，请在 <span style='background:var(--c-transition); color:#000; padding:0 4px;'>黄色区域</span> 寻找。`;
+            } else {
+                msg = `${prefix} 铁位于 <strong>第 4 周期，第 8 族</strong>。`;
+            }
+
+            feedbackMsg.innerHTML = msg;
+        }
+
+        function resetGame() {
+            errorCount = 0;
+            dragEl.classList.remove('hidden', 'shake');
+            document.getElementById('startZone').appendChild(dragEl);
+            initTable(); 
+            feedbackMsg.innerHTML = "检测到游离元素 <strong>铁 (Fe)</strong>。<br>请将其拖入周期表中正确的位置。";
+            feedbackPanel.style.borderLeftColor = "#94a3b8";
+            feedbackPanel.style.background = "rgba(0,0,0,0.2)";
+        }
+
+        initTable();
+
+    </script>
+</body>
+</html>
